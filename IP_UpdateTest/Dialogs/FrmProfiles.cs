@@ -48,12 +48,13 @@ namespace IP_UpdateTest
             TitleBar.ShowMinimize = false;
             StartPosition = FormStartPosition.CenterParent;
             ShowInTaskbar = false;
-            // 编辑面板在窗口内展开，窗口要放得下它（见 ProfileEditSheet.LogicalSize）
-            SetLogicalSize(720, 640);
+            // 编辑面板在窗口内展开，窗口要放得下它（见 ProfileEditSheet.LogicalSize）；
+            // 宽度让“配置”列尽量放下 IPv4 和 IPv6 两行摘要
+            SetLogicalSize(800, 640);
 
-            table.Columns.Add(new TableColumn("名称", 150, CellKind.Strong));
+            table.Columns.Add(new TableColumn("名称", 130, CellKind.Strong));
             table.Columns.Add(new TableColumn("配置", 0, CellKind.Mono));
-            table.Columns.Add(new TableColumn("绑定网卡", 150, CellKind.Chip));
+            table.Columns.Add(new TableColumn("绑定网卡", 140, CellKind.Chip));
             table.SelectionChanged += (s, e) => UpdateButtons();
             table.RowActivated += async (s, e) => await EditSelectedAsync(null);
             table.DeletePressed += async (s, e) => await DeleteSelectedAsync(null);

@@ -34,6 +34,12 @@ namespace IP_UpdateTest
         /// </summary>
         [DataMember] public string AdapterMac { get; set; }
 
+        /// <summary>
+        /// IPv6 设置；为 null 表示应用方案时不改动 IPv6。v2.4.0 及更早版本保存的方案都没有此项，
+        /// 没有时不写入文件，旧版本读取新文件也不受影响
+        /// </summary>
+        [DataMember(EmitDefaultValue = false)] public Ipv6ProfileSettings Ipv6 { get; set; }
+
         public IpProfile()
         {
             CreateTime = DateTime.Now;
@@ -43,13 +49,30 @@ namespace IP_UpdateTest
         {
             var copy = (IpProfile)MemberwiseClone();
             copy.CreateTime = DateTime.Now;
+            copy.Ipv6 = Ipv6 == null ? null : Ipv6.Clone();
             return copy;
         }
 
         /// <summary>
-        /// 列表中显示的配置摘要，如“静态 192.168.1.10 / 网关 192.168.1.1”
+        /// 菜单中显示的单行摘要，如“静态 192.168.1.10 / DNS 223.5.5.5 · IPv6 2001:db8::10”
         /// </summary>
         public string Summary
+        {
+            get { return Ipv4Summary + (Ipv6 == null ? "" : " · " + Ipv6.ShortSummary); }
+        }
+
+        /// <summary>
+        /// 方案列表中显示的摘要：IPv4 一行，包含 IPv6 设置时第二行是完整的 IPv6 设置
+        /// </summary>
+        public string DetailText
+        {
+            get { return Ipv4Summary + (Ipv6 == null ? "" : "\n" + Ipv6.Summary); }
+        }
+
+        /// <summary>
+        /// IPv4 部分的摘要，如“静态 192.168.1.10 / DNS 223.5.5.5”
+        /// </summary>
+        public string Ipv4Summary
         {
             get
             {
@@ -77,7 +100,99 @@ namespace IP_UpdateTest
             };
         }
 
+        /// <summary>
+        /// 转成要应用的 IPv6 配置；方案不改动 IPv6 时返回 null
+        /// </summary>
+        public Ipv6ConfigRequest ToIpv6Request()
+        {
+            return Ipv6 == null ? null : Ipv6.ToRequest();
+        }
+
         public override string ToString() => Name;
+    }
+
+    /// <summary>
+    /// 配置方案中的 IPv6 设置，与主界面 IPv6 页一致：地址和 DNS 各自可以自动获取或手动设置
+    /// </summary>
+    [DataContract]
+    public sealed class Ipv6ProfileSettings
+    {
+        /// <summary>
+        /// 手动设置地址；false 表示自动获取，应用时会删除网卡上手动设置的 IPv6 地址和网关
+        /// </summary>
+        [DataMember] public bool Manual { get; set; }
+        [DataMember] public string Address { get; set; }
+        [DataMember] public string PrefixLength { get; set; }
+        [DataMember] public string Gateway { get; set; }
+        [DataMember] public bool ManualDns { get; set; }
+        [DataMember] public string DnsMain { get; set; }
+        [DataMember] public string DnsBackup { get; set; }
+
+        public Ipv6ProfileSettings Clone()
+        {
+            return (Ipv6ProfileSettings)MemberwiseClone();
+        }
+
+        /// <summary>
+        /// 由界面或命令行的 IPv6 配置生成；自动获取的部分不保存地址
+        /// </summary>
+        public static Ipv6ProfileSettings From(Ipv6ConfigRequest request)
+        {
+            if (request == null) return null;
+            string[] dns = request.UseAutoDns ? new string[0] : request.DnsServers ?? new string[0];
+            return new Ipv6ProfileSettings
+            {
+                Manual = !request.UseAuto,
+                Address = request.UseAuto ? "" : Ipv6Validator.Normalize(request.Address),
+                PrefixLength = request.UseAuto ? "" : (request.PrefixLength ?? "").Trim(),
+                Gateway = request.UseAuto ? "" : Ipv6Validator.Normalize(request.Gateway),
+                ManualDns = !request.UseAutoDns,
+                DnsMain = dns.Length > 0 ? Ipv6Validator.Normalize(dns[0]) : "",
+                DnsBackup = dns.Length > 1 ? Ipv6Validator.Normalize(dns[1]) : ""
+            };
+        }
+
+        public Ipv6ConfigRequest ToRequest()
+        {
+            return new Ipv6ConfigRequest
+            {
+                UseAuto = !Manual,
+                Address = Manual ? (Address ?? "").Trim() : "",
+                PrefixLength = Manual ? (PrefixLength ?? "").Trim() : "",
+                Gateway = Manual ? (Gateway ?? "").Trim() : "",
+                UseAutoDns = !ManualDns,
+                DnsServers = ManualDns ? Ipv6Validator.DnsList(DnsMain, DnsBackup) : new string[0]
+            };
+        }
+
+        /// <summary>
+        /// 地址和 DNS 都是自动获取
+        /// </summary>
+        public bool IsAllAuto
+        {
+            get { return !Manual && !ManualDns; }
+        }
+
+        /// <summary>
+        /// 完整摘要，如“IPv6 2001:db8::10/64 / DNS 2400:3200::1”“IPv6 自动”
+        /// </summary>
+        public string Summary
+        {
+            get
+            {
+                string dns = string.Join(", ", ManualDns ? Ipv6Validator.DnsList(DnsMain, DnsBackup) : new string[0]);
+                string address = Manual ? $"{Address}/{PrefixLength}" : "自动";
+                return "IPv6 " + address + (dns.Length > 0 ? " / DNS " + dns : "");
+            }
+        }
+
+        /// <summary>
+        /// 菜单中用的简短摘要，只有地址，如“IPv6 2001:db8::10”“IPv6 自动”
+        /// </summary>
+        public string ShortSummary
+        {
+            get { return "IPv6 " + (Manual ? Address : "自动"); }
+        }
     }
 
     /// <summary>

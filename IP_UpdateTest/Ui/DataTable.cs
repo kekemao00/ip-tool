@@ -209,7 +209,7 @@ namespace IP_UpdateTest.Ui
         Strong,
         /// <summary>次级文字（ink-2）</summary>
         Secondary,
-        /// <summary>等宽数字（Geist Mono）</summary>
+        /// <summary>等宽数字（Geist Mono）；文字中有换行时分两行显示，第二行用 ink-3</summary>
         Mono,
         /// <summary>标签 chip</summary>
         Chip
@@ -622,8 +622,20 @@ namespace IP_UpdateTest.Ui
                         textWidth = 0;
                         break;
                     case CellKind.Mono:
-                        Typo.Draw(g, text, TextStyle.Mono, Palette.Fade(Palette.Ink, opacity), cell, s);
-                        textWidth = Math.Min(cell.Width, Typo.Measure(text, TextStyle.Mono, s));
+                        int newline = text.IndexOf('\n');
+                        if (newline < 0)
+                        {
+                            Typo.Draw(g, text, TextStyle.Mono, Palette.Fade(Palette.Ink, opacity), cell, s);
+                            textWidth = Math.Min(cell.Width, Typo.Measure(text, TextStyle.Mono, s));
+                            break;
+                        }
+                        // 两行：第二行是补充信息，用 ink-3，两行整体垂直居中
+                        string line1 = text.Substring(0, newline), line2 = text.Substring(newline + 1);
+                        float lineH = Px(17);
+                        float y0 = top + (rowH - lineH * 2) / 2;
+                        Typo.Draw(g, line1, TextStyle.Mono, Palette.Fade(Palette.Ink, opacity), new RectangleF(cell.X, y0, cell.Width, lineH), s);
+                        Typo.Draw(g, line2, TextStyle.Mono, Palette.Fade(Palette.Ink3, opacity), new RectangleF(cell.X, y0 + lineH, cell.Width, lineH), s);
+                        textWidth = Math.Min(cell.Width, Math.Max(Typo.Measure(line1, TextStyle.Mono, s), Typo.Measure(line2, TextStyle.Mono, s)));
                         break;
                     case CellKind.Strong:
                         Typo.Draw(g, text, TextStyle.BodyMedium, Palette.Fade(Palette.Ink, opacity), cell, s);

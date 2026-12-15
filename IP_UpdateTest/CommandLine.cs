@@ -92,6 +92,7 @@ namespace IP_UpdateTest
   不指定网卡时诊断当前上网的网卡，不需要管理员权限。
   --static 未指定 --gateway 时不设网关，未指定 --dns 时清空 DNS；
   --dhcp 未指定 --dns 时 DNS 也自动获取。
+  --profile 方案包含 IPv6 设置时一并应用。
   非管理员运行时会请求提权；加 --no-elevate 则直接以退出码 5 结束。
   本程序是窗口程序：在 cmd 中用 start /wait 运行才能拿到退出码，
   PowerShell 中可用 Start-Process -Wait -PassThru。
@@ -289,6 +290,7 @@ namespace IP_UpdateTest
             }
 
             IpConfigRequest request = null;
+            Ipv6ConfigRequest request6 = null;
             if (options.Action != CliAction.Enable && options.Action != CliAction.Disable)
             {
                 if (options.Action == CliAction.Profile)
@@ -301,6 +303,7 @@ namespace IP_UpdateTest
                         return ExitInvalid;
                     }
                     request = profile.ToRequest();
+                    request6 = profile.ToIpv6Request();
                 }
                 else
                 {
@@ -322,6 +325,14 @@ namespace IP_UpdateTest
                     output.Line("失败：" + unsupported.Replace("\n", ""));
                     return ExitFailed;
                 }
+
+                string message6;
+                int check6 = CheckIpv6(adapter, ref request6, out message6);
+                if (check6 != ExitOk)
+                {
+                    output.Line(message6);
+                    return check6;
+                }
             }
 
             if (!Elevation.IsAdministrator())
@@ -338,6 +349,11 @@ namespace IP_UpdateTest
             ApplyResult result = request == null
                 ? AdapterService.SetEnabled(adapter, options.Action == CliAction.Enable)
                 : AdapterService.Apply(adapter, request, options.Backend);
+            if (result.Success && request6 != null)
+            {
+                ApplyResult result6 = AdapterService.ApplyIpv6(adapter, request6);
+                if (!result6.Success) result = ApplyResult.Fail("IPv4 配置已应用，IPv6 应用失败：" + result6.Message);
+            }
 
             if (!result.Success)
             {
@@ -350,6 +366,32 @@ namespace IP_UpdateTest
                 : "（" + adapter.ConfigNote + "）";
             output.Line($"成功：{adapter.Name} 已{Describe(options.Action)}{note}");
             return ExitOk;
+        }
+
+        /// <summary>
+        /// 检查方案中的 IPv6 设置（在提权前，写错时不必弹出 UAC），不能应用时返回退出码和要输出的说明。
+        /// 网卡不能设置 IPv6 时：IPv6 全是自动获取就跳过它（没什么要做的），有手动设置则失败，免得只应用一半
+        /// </summary>
+        internal static int CheckIpv6(NetworkAdapter adapter, ref Ipv6ConfigRequest request6, out string message)
+        {
+            message = null;
+            if (request6 == null) return ExitOk;
+            List<ValidationError> errors = request6.Validate();
+            if (errors.Count > 0)
+            {
+                message = "错误：方案中的 IPv6 设置有误：" + errors[0].Message;
+                return ExitInvalid;
+            }
+
+            string unsupported = AdapterService.CheckIpv6Supported(adapter);
+            if (unsupported == null) return ExitOk;
+            if (request6.UseAuto && request6.UseAutoDns)
+            {
+                request6 = null;
+                return ExitOk;
+            }
+            message = "失败：无法应用方案中的 IPv6 设置：" + unsupported;
+            return ExitFailed;
         }
 
         private static string Describe(CliAction action)

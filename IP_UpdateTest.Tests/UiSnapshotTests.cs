@@ -55,8 +55,12 @@ namespace IP_UpdateTest.Tests
                 // 与 Program.Main 一致；输入框的占位提示需要新版控件库
                 Application.EnableVisualStyles();
                 Motion.Freeze(clock);
-                ProfileManager.Add(new IpProfile { Name = "公司", IsDhcp = false, IpAddress = "10.20.30.40", SubnetMask = "255.255.255.0", Gateway = "10.20.30.1", ManualDns = true, DnsMain = "223.5.5.5", DnsBackup = "119.29.29.29" });
-                ProfileManager.Add(new IpProfile { Name = "家里", IsDhcp = true, ManualDns = false });
+                ProfileManager.Add(new IpProfile
+                {
+                    Name = "公司", IsDhcp = false, IpAddress = "10.20.30.40", SubnetMask = "255.255.255.0", Gateway = "10.20.30.1", ManualDns = true, DnsMain = "223.5.5.5", DnsBackup = "119.29.29.29",
+                    Ipv6 = new Ipv6ProfileSettings { Manual = true, Address = "2001:db8:20::40", PrefixLength = "64", Gateway = "fe80::1", ManualDns = true, DnsMain = "2400:3200::1", DnsBackup = "2400:3200:baba::1" }
+                });
+                ProfileManager.Add(new IpProfile { Name = "家里", IsDhcp = true, ManualDns = false, Ipv6 = new Ipv6ProfileSettings() });
                 ProfileManager.Add(new IpProfile { Name = "实验室", IsDhcp = false, IpAddress = "192.168.8.20", SubnetMask = "255.255.255.0", Gateway = "192.168.8.1", ManualDns = true, DnsMain = "192.168.8.1", AdapterMac = "00-15-5D-01-02-03" });
 
                 List<NetworkAdapter> adapters = SampleAdapters();
@@ -170,8 +174,21 @@ namespace IP_UpdateTest.Tests
                 Open(form);
                 Save(form, "profiles");
 
-                var task = SheetOverlay.Show(form, new ProfileEditSheet(form, ProfileManager.Profiles[0], adapters), null);
+                var sheet = new ProfileEditSheet(form, ProfileManager.Profiles[0], adapters);
+                var task = SheetOverlay.Show(form, sheet, null);
                 Save(form, "profiles-edit");
+
+                // IPv6 页：手动设置地址和 DNS
+                sheet.ShowIpv6Page();
+                Save(form, "profiles-edit-ipv6");
+                CloseSheets(form);
+                Assert.True(task.IsCompleted);
+
+                // 不含 IPv6 的方案（旧版本保存的都是这样）：IPv6 页说明应用时不改动 IPv6
+                var keep = new ProfileEditSheet(form, ProfileManager.Find("实验室"), adapters);
+                task = SheetOverlay.Show(form, keep, null);
+                keep.ShowIpv6Page();
+                Save(form, "profiles-edit-ipv6-keep");
                 CloseSheets(form);
                 Assert.True(task.IsCompleted);
             }

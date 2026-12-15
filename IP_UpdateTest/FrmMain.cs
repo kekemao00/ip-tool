@@ -1252,10 +1252,28 @@ namespace IP_UpdateTest
             List<ValidationError> errors = profile.ToRequest().Validate();
             if (errors.Count > 0)
             {
+                segFamily.SelectedIndex = 0;
                 ShowValidationErrors(errors);
                 SetStatus("当前配置有误，无法保存：" + errors[0].Message, StatusKind.Error);
                 return;
             }
+
+            // IPv6 页也一并保存（自动获取也存，这样切回这个方案时会清掉别的方案手动设置的 IPv6）；
+            // 网卡不能设置 IPv6 时方案不包含 IPv6，应用时不改动它
+            if (adapter != null && AdapterService.CheckIpv6Supported(adapter) == null)
+            {
+                Ipv6ConfigRequest request6 = BuildIpv6Request();
+                List<ValidationError> errors6 = request6.Validate();
+                if (errors6.Count > 0)
+                {
+                    segFamily.SelectedIndex = 1;
+                    ShowIpv6ValidationErrors(errors6);
+                    SetStatus("当前 IPv6 配置有误，无法保存：" + errors6[0].Message, StatusKind.Error);
+                    return;
+                }
+                profile.Ipv6 = Ipv6ProfileSettings.From(request6);
+            }
+
             if (ProfileManager.Find(name) != null
                 && !await ConfirmAsync(btnProfile, "保存配置", $"已存在名为“{name}”的配置方案，是否覆盖？", "覆盖"))
                 return;
@@ -1263,7 +1281,7 @@ namespace IP_UpdateTest
             try
             {
                 ProfileManager.Add(profile);
-                SetStatus($"配置方案“{name}”已保存", StatusKind.Success);
+                SetStatus($"配置方案“{name}”已保存" + (profile.Ipv6 == null ? "" : "（含 IPv6 设置）"), StatusKind.Success);
             }
             catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
             {
@@ -1295,9 +1313,45 @@ namespace IP_UpdateTest
             NetworkAdapter adapter = SelectedAdapter;
             if (adapter == null) return;
 
+            string ipv6Note = ShowProfileIpv6(profile, adapter);
+            bool withIpv6 = ipv6Dirty; // 方案的 IPv6 设置已填入 IPv6 页，会一起应用
             ShowRequest(profile.ToRequest());
-            if (await ConfirmAsync(origin, "应用配置方案", $"已载入配置方案“{profile.Name}”。是否立即应用到“{adapter.Name}”？", "立即应用"))
+            string message = $"已载入配置方案“{profile.Name}”{(withIpv6 ? "（含 IPv6 设置）" : "")}。"
+                + $"是否立即应用到“{adapter.Name}”？" + (ipv6Note == null ? "" : "\n\n" + ipv6Note);
+            if (await ConfirmAsync(origin, "应用配置方案", message, "立即应用"))
                 await ApplyFormAsync();
+        }
+
+        /// <summary>
+        /// 载入方案的 IPv6 部分：方案包含 IPv6 时填入 IPv6 页；不包含时 IPv6 页还原为网卡当前的配置，
+        /// 免得之前没应用的 IPv6 修改跟着方案一起应用。返回需要提醒用户的说明，没有时返回 null
+        /// </summary>
+        private string ShowProfileIpv6(IpProfile profile, NetworkAdapter adapter)
+        {
+            Ipv6ConfigRequest request6 = profile.ToIpv6Request();
+            string unsupported = request6 == null ? null : AdapterService.CheckIpv6Supported(adapter);
+            if (request6 != null && unsupported == null)
+            {
+                foreach (FieldBox box in Ipv6Fields) box.SetError(null, false);
+                ShowIpv6Request(request6);
+                return null;
+            }
+
+            isLoadingFields = true;
+            try
+            {
+                foreach (FieldBox box in Ipv6Fields) box.SetError(null, false);
+                ShowIpv6(adapter);
+            }
+            finally
+            {
+                isLoadingFields = false;
+            }
+            ipv6Dirty = false;
+            UpdateControlStates();
+
+            // 方案里的 IPv6 全是自动获取时，网卡不能设置 IPv6 也没什么要做的
+            return unsupported == null || profile.Ipv6.IsAllAuto ? null : "方案中的 IPv6 设置不会应用：" + unsupported;
         }
 
         #endregion

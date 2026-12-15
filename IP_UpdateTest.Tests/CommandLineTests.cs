@@ -123,5 +123,46 @@ namespace IP_UpdateTest.Tests
             Assert.Equal("WLAN", AdapterService.MatchAdapter(adapters, "Intel Wi-Fi").Name);
             Assert.Null(AdapterService.MatchAdapter(adapters, "蓝牙"));
         }
+
+        [Fact]
+        public void CheckIpv6_ProfileWithoutIpv6_Passes()
+        {
+            Ipv6ConfigRequest request6 = null;
+            string message;
+
+            Assert.Equal(CommandLine.ExitOk, CommandLine.CheckIpv6(Ipv6Adapter(true), ref request6, out message));
+            Assert.Null(message);
+        }
+
+        [Fact]
+        public void CheckIpv6_InvalidSettings_RejectedBeforeElevation()
+        {
+            var request6 = new Ipv6ConfigRequest { UseAuto = false, Address = "fe80::10", PrefixLength = "64", UseAutoDns = true };
+            string message;
+
+            Assert.Equal(CommandLine.ExitInvalid, CommandLine.CheckIpv6(Ipv6Adapter(true), ref request6, out message));
+            Assert.Contains("IPv6", message);
+        }
+
+        [Fact]
+        public void CheckIpv6_AdapterWithoutIpv6_SkipsAutoButRejectsManual()
+        {
+            // 全是自动获取：网卡没启用 IPv6 也没什么要做的，跳过 IPv6，只应用 IPv4
+            var auto = new Ipv6ConfigRequest { UseAuto = true, UseAutoDns = true };
+            string message;
+            Assert.Equal(CommandLine.ExitOk, CommandLine.CheckIpv6(Ipv6Adapter(false), ref auto, out message));
+            Assert.Null(auto);
+
+            // 有手动设置：不能只应用一半
+            var manual = new Ipv6ConfigRequest { UseAuto = false, Address = "2001:db8::10", PrefixLength = "64", UseAutoDns = true };
+            Assert.Equal(CommandLine.ExitFailed, CommandLine.CheckIpv6(Ipv6Adapter(false), ref manual, out message));
+            Assert.Contains("未启用 IPv6", message);
+            Assert.NotNull(manual);
+        }
+
+        private static NetworkAdapter Ipv6Adapter(bool ipv6Enabled)
+        {
+            return new NetworkAdapter { Name = "WLAN", ConfigBackend = BackendKind.Wmi, InterfaceIndex = 5, Ipv6Enabled = ipv6Enabled, Ipv6ConfigKnown = true };
+        }
     }
 }

@@ -112,6 +112,34 @@ namespace IP_UpdateTest.Tests
             Assert.Null(profile.ManualDns);
             Assert.Null(profile.AdapterMac);
             Assert.True(profile.ToRequest().UseDhcpDns); // 与旧版本行为一致：DNS 自动获取
+            Assert.Null(profile.ToIpv6Request());          // 旧方案应用时不改动 IPv6
+        }
+
+        [Fact]
+        public void Ipv6_PersistsAcrossReload()
+        {
+            IpProfile office = Static("公司", "10.0.0.5");
+            office.Ipv6 = new Ipv6ProfileSettings { Manual = true, Address = "2001:db8::10", PrefixLength = "64", Gateway = "fe80::1", ManualDns = true, DnsMain = "2400:3200::1", DnsBackup = "" };
+            ProfileManager.Add(office);
+            ProfileManager.Add(Static("家里", "192.168.1.5"));
+
+            ProfileManager.Load();
+
+            Ipv6ConfigRequest request = ProfileManager.Find("公司").ToIpv6Request();
+            Assert.False(request.UseAuto);
+            Assert.Equal("2001:db8::10", request.Address);
+            Assert.Equal("fe80::1", request.Gateway);
+            Assert.Equal(new[] { "2400:3200::1" }, request.DnsServers);
+            Assert.Null(ProfileManager.Find("家里").Ipv6);
+        }
+
+        [Fact]
+        public void Save_WithoutIpv6_WritesNoIpv6Member()
+        {
+            // 不含 IPv6 的方案写出的文件与旧版本一样，旧版本导入时不会遇到不认识的字段
+            ProfileManager.Add(Static("家里", "192.168.1.5"));
+
+            Assert.DoesNotContain("Ipv6", File.ReadAllText(StorePath, Encoding.UTF8));
         }
 
         [Fact]

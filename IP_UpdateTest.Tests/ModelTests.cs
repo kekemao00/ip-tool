@@ -43,6 +43,83 @@ namespace IP_UpdateTest.Tests
             Assert.Equal(new[] { "10.0.0.1" }, request.DnsServers);
             Assert.Empty(request.Validate());
         }
+
+        [Fact]
+        public void ToIpv6Request_WithoutIpv6_LeavesIpv6Alone()
+        {
+            var profile = new IpProfile { Name = "家里", IsDhcp = true };
+
+            Assert.Null(profile.ToIpv6Request());
+            Assert.Equal("DHCP", profile.Summary);
+            Assert.Equal("DHCP", profile.DetailText);
+        }
+
+        [Fact]
+        public void Ipv6Settings_Manual_RoundTripsAndNormalizes()
+        {
+            var request = new Ipv6ConfigRequest
+            {
+                UseAuto = false,
+                Address = "2001:DB8:0:0::10",
+                PrefixLength = " 64 ",
+                Gateway = "FE80::1",
+                UseAutoDns = false,
+                DnsServers = new[] { "2400:3200::1", "2400:3200:baba::1" }
+            };
+            var profile = new IpProfile { Name = "公司", IpAddress = "10.0.0.5", SubnetMask = "255.255.255.0", DnsMain = "223.5.5.5", Ipv6 = Ipv6ProfileSettings.From(request) };
+
+            Ipv6ConfigRequest back = profile.ToIpv6Request();
+
+            Assert.False(back.UseAuto);
+            Assert.Equal("2001:db8::10", back.Address);
+            Assert.Equal("64", back.PrefixLength);
+            Assert.Equal("fe80::1", back.Gateway);
+            Assert.False(back.UseAutoDns);
+            Assert.Equal(new[] { "2400:3200::1", "2400:3200:baba::1" }, back.DnsServers);
+            Assert.Empty(back.Validate());
+            Assert.Equal("静态 10.0.0.5 / DNS 223.5.5.5 · IPv6 2001:db8::10", profile.Summary);
+            Assert.Equal("静态 10.0.0.5 / DNS 223.5.5.5\nIPv6 2001:db8::10/64 / DNS 2400:3200::1, 2400:3200:baba::1", profile.DetailText);
+        }
+
+        [Fact]
+        public void Ipv6Settings_Auto_DoesNotKeepAddress()
+        {
+            // 界面上自动获取时输入框里还留着网卡原来的手动地址，不应存进方案
+            var request = new Ipv6ConfigRequest { UseAuto = true, Address = "2001:db8::10", PrefixLength = "64", UseAutoDns = true };
+
+            Ipv6ProfileSettings settings = Ipv6ProfileSettings.From(request);
+
+            Assert.False(settings.Manual);
+            Assert.Equal("", settings.Address);
+            Assert.True(settings.IsAllAuto);
+            Assert.Equal("IPv6 自动", settings.Summary);
+            Assert.True(settings.ToRequest().UseAuto);
+            Assert.Empty(settings.ToRequest().Validate());
+        }
+
+        [Fact]
+        public void Ipv6Settings_AutoAddressWithManualDns()
+        {
+            var settings = new Ipv6ProfileSettings { Manual = false, ManualDns = true, DnsMain = "2400:3200::1" };
+
+            Ipv6ConfigRequest request = settings.ToRequest();
+
+            Assert.True(request.UseAuto);
+            Assert.False(request.UseAutoDns);
+            Assert.False(settings.IsAllAuto);
+            Assert.Equal("IPv6 自动 / DNS 2400:3200::1", settings.Summary);
+        }
+
+        [Fact]
+        public void Clone_CopiesIpv6()
+        {
+            var profile = new IpProfile { Name = "公司", Ipv6 = new Ipv6ProfileSettings { Manual = true, Address = "2001:db8::10", PrefixLength = "64" } };
+
+            IpProfile copy = profile.Clone();
+            copy.Ipv6.Address = "2001:db8::20";
+
+            Assert.Equal("2001:db8::10", profile.Ipv6.Address);
+        }
     }
 
     public class IpConfigRequestTests

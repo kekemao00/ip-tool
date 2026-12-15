@@ -21,7 +21,7 @@ namespace IP_UpdateTest
         {
             EmptyGlyph = Glyph.Layers,
             EmptyTitle = "还没有配置方案",
-            EmptyText = "把常用的 IP / DNS 存成方案，之后一键切换"
+            EmptyText = "把常用的 IP / DNS（含 IPv6）存成方案，之后一键切换"
         };
 
         private readonly SpringButton btnNew = new SpringButton { Kind = ButtonKind.Secondary, Glyph = Glyph.Plus, Text = "新建" };
@@ -48,11 +48,13 @@ namespace IP_UpdateTest
             TitleBar.ShowMinimize = false;
             StartPosition = FormStartPosition.CenterParent;
             ShowInTaskbar = false;
-            SetLogicalSize(720, 600);
+            // 编辑面板在窗口内展开，窗口要放得下它（见 ProfileEditSheet.LogicalSize）；
+            // 宽度让“配置”列尽量放下 IPv4 和 IPv6 两行摘要
+            SetLogicalSize(800, 640);
 
-            table.Columns.Add(new TableColumn("名称", 150, CellKind.Strong));
+            table.Columns.Add(new TableColumn("名称", 130, CellKind.Strong));
             table.Columns.Add(new TableColumn("配置", 0, CellKind.Mono));
-            table.Columns.Add(new TableColumn("绑定网卡", 150, CellKind.Chip));
+            table.Columns.Add(new TableColumn("绑定网卡", 140, CellKind.Chip));
             table.SelectionChanged += (s, e) => UpdateButtons();
             table.RowActivated += async (s, e) => await EditSelectedAsync(null);
             table.DeletePressed += async (s, e) => await DeleteSelectedAsync(null);
@@ -146,7 +148,7 @@ namespace IP_UpdateTest
             List<IpProfile> profiles = ProfileManager.Profiles.ToList();
             int select = profiles.FindIndex(p => ProfileManager.SameName(p.Name, selectName));
             if (select < 0) select = Math.Min(Math.Max(0, table.SelectedIndex), profiles.Count - 1);
-            table.SetRows(profiles.Select(p => new TableRow(p, p.Name, p.Summary, BoundAdapterText(p))), select, stagger);
+            table.SetRows(profiles.Select(p => new TableRow(p, p.Name, p.DetailText, BoundAdapterText(p))), select, stagger);
             UpdateButtons();
             Invalidate();
         }
